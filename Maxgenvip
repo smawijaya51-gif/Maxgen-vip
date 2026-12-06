@@ -1,12 +1,11 @@
 --========================================================
--- MaxgenVIP  (panel VIP premium, mandiri)
+-- MaxgenStandard  (panel standar, mandiri)
 -- Jenis: LocalScript
 -- Letakkan di: StarterPlayer > StarterPlayerScripts
 --
 -- Berdiri sendiri: tanpa server, tanpa batas waktu, tanpa admin.
--- Langkah sampai 100, plus Turbo, Anti-AFK, target job, jarak ke
--- tujuan, dan statistik sesi. Bila MaxgenStandard juga dipasang, kedua
--- panel muncul bersamaan (hanya satu yang bisa farm pada satu waktu).
+-- Langkah maks 35. Jika script MaxgenVIP juga dipasang, kedua panel
+-- muncul bersamaan (hanya satu yang bisa farm pada satu waktu).
 --========================================================
 
 local Players = game:GetService("Players")
@@ -1256,226 +1255,41 @@ function Core.createFarmPanel(opts)
 end
 
 --------------------------------------------------------
--- Peluncur panel VIP
+-- Peluncur panel standar
 --------------------------------------------------------
--- SISTEM KEY
--- GANTI seluruh bagian paling bawah skrip, mulai dari baris
---   "-- Peluncur panel standar"
--- sampai akhir file, dengan blok ini.
+-- CONTOH: pakai Gate di skrip farm (MaxgenStandard)
+-- Hapus bagian paling bawah skrip (mulai "-- Peluncur panel standar" atau
+-- blok key-gate lama sampai akhir file), lalu tempel ini.
+-- Ganti URL-nya dengan alamat Worker Anda.
 --------------------------------------------------------
-Config.API_URL = "https://lisensi-skrip.titimustofa159.workers.dev" -- ganti dengan URL Worker Anda
-Config.SCRIPT_ID = "vip" -- samakan dengan ID skrip di panel (tab Skrip & Jam)
-Config.KEY_FILE = "maxgen_key.txt"
-Config.RECHECK = 30 -- detik, cek ulang ke server
+local Gate = loadstring(game:HttpGet("https://lisensi-skrip.titimustofa159.workers.dev/gate.lua"))()
 
-local HttpService = game:GetService("HttpService")
-local httpReq = (syn and syn.request) or (http and http.request) or http_request or request
-local currentKey, panel = nil, nil
-local showGate
+Gate.run({
+	id = "s1", -- WAJIB sama dengan ID skrip di panel (tab Skrip & Jam)
+	title = "DZ EXCEKUTOR  -  Aktivasi Key",
 
-local function api(path, body)
-	if not httpReq then
-		return nil, "Executor tidak mendukung request HTTP"
-	end
-	body.sid = Config.SCRIPT_ID
-	body.uid = player.UserId
-	body.name = player.Name
-	local ok, res = pcall(httpReq, {
-		Url = Config.API_URL .. path,
-		Method = "POST",
-		Headers = { ["Content-Type"] = "application/json" },
-		Body = HttpService:JSONEncode(body),
-	})
-	if not ok or type(res) ~= "table" then
-		return nil, "Gagal terhubung ke server"
-	end
-	local ok2, data = pcall(function()
-		return HttpService:JSONDecode(res.Body or "")
-	end)
-	if not ok2 or type(data) ~= "table" then
-		return nil, "Respons server tidak valid"
-	end
-	return data
-end
+	-- dipanggil setelah key valid; kembalikan panel (harus punya fungsi destroy)
+	onStart = function(exp)
+		Core.status = { on = true, lockAll = false, expiry = exp, isAdmin = false, isVip = false }
+		local panel = Core.createFarmPanel({
+			vip = false,
+			maxStep = Config.STANDARD_MAX_STEP,
+			defaultStep = 20,
+		})
+		panel.update(Core.status, Core.conn)
+		return panel
+	end,
 
-local function saveKey(k)
-	pcall(function()
-		if writefile then
-			writefile(Config.KEY_FILE, k)
-		end
-	end)
-end
-local function loadKey()
-	local ok, r = pcall(function()
-		if isfile and isfile(Config.KEY_FILE) then
-			return readfile(Config.KEY_FILE)
-		end
-	end)
-	return ok and type(r) == "string" and (r:gsub("%s", "")) or nil
-end
-local function clearKey()
-	pcall(function()
-		if delfile and isfile and isfile(Config.KEY_FILE) then
-			delfile(Config.KEY_FILE)
-		end
-	end)
-end
+	-- dipanggil tiap server memperbarui masa aktif
+	onUpdate = function(exp)
+		Core.status.expiry = exp
+	end,
+})
 
--- kunci: hancurkan panel, hapus key tersimpan, minta key baru
-local function lock(msg)
-	if panel then
-		panel.destroy()
-		panel = nil
-	end
-	clearKey()
-	currentKey = nil
-	showGate(msg)
-end
-
-local function startPanel(exp)
-	Core.status = { on = true, lockAll = false, expiry = exp, isAdmin = false, isVip = false }
-	local ok, res = pcall(Core.createFarmPanel, {
-		vip = false,
-		maxStep = Config.STANDARD_MAX_STEP,
-		defaultStep = 20,
-	})
-	if not ok then
-		Core.showError("Panel standar gagal dibuat", res)
-		return
-	end
-	panel = res
-	res.update(Core.status, Core.conn)
-
-	task.spawn(function()
-		local tick = 0
-		while panel == res do
-			task.wait(1)
-			tick += 1
-			-- masa aktif habis -> panel hilang, wajib key baru
-			if workspace:GetServerTimeNow() >= Core.status.expiry then
-				lock("Masa aktif habis. Masukkan key baru.")
-				return
-			end
-			if tick >= Config.RECHECK then
-				tick = 0
-				local data = api("/check", { key = currentKey })
-				if data and data.ok == false then
-					lock(data.msg or "Key tidak valid. Masukkan key baru.")
-					return
-				elseif data and data.ok then
-					Core.status.expiry = data.exp
-				end
-			end
-		end
-	end)
-end
-
-showGate = function(message)
-	local T = Core.Themes.standard
-	local gate = new("ScreenGui", {
-		Name = "MaxgenKey",
-		ResetOnSpawn = false,
-		IgnoreGuiInset = true,
-		DisplayOrder = 60,
-	}, player:WaitForChild("PlayerGui"))
-
-	local win = new("Frame", {
-		Size = UDim2.fromOffset(300, 196),
-		Position = UDim2.new(0.5, -150, 0.5, -98),
-		BackgroundColor3 = T.bg,
-		BorderSizePixel = 0,
-	}, gate)
-	new("UICorner", { CornerRadius = UDim.new(0, 14) }, win)
-	new("UIStroke", { Color = T.stroke, Thickness = 1 }, win)
-
-	UI.label(win, T, {
-		Size = UDim2.new(1, -30, 0, 28),
-		Position = UDim2.fromOffset(15, 12),
-		Text = "DZ EXCEKUTOR  -  Aktivasi Key",
-		Font = Enum.Font.GothamBold,
-		TextSize = 14,
-	})
-
-	local box = new("TextBox", {
-		Size = UDim2.new(1, -30, 0, 38),
-		Position = UDim2.fromOffset(15, 48),
-		BackgroundColor3 = T.card,
-		TextColor3 = T.text,
-		PlaceholderText = "KEY-XXXXXX-XXXXXX",
-		PlaceholderColor3 = T.dim,
-		Text = "",
-		ClearTextOnFocus = false,
-		Font = Enum.Font.GothamMedium,
-		TextSize = 13,
-	}, win)
-	new("UICorner", { CornerRadius = UDim.new(0, 8) }, box)
-
-	local msg = UI.label(win, T, {
-		Size = UDim2.new(1, -30, 0, 34),
-		Position = UDim2.fromOffset(15, 92),
-		Text = message or "Masukkan key. Satu key hanya bisa diaktifkan satu kali.",
-		TextWrapped = true,
-		TextYAlignment = Enum.TextYAlignment.Top,
-		TextColor3 = message and T.red or T.dim,
-		TextSize = 11,
-	})
-
-	local go = UI.button(win, T, {
-		Size = UDim2.new(1, -30, 0, 38),
-		Position = UDim2.fromOffset(15, 140),
-		BackgroundColor3 = T.accent,
-		TextColor3 = T.accentText,
-		Text = "Aktifkan",
-		Font = Enum.Font.GothamBold,
-		TextSize = 13,
-	})
-
-	local busy = false
-	go.MouseButton1Click:Connect(function()
-		if busy then
-			return
-		end
-		local key = (box.Text:gsub("%s", ""))
-		if key == "" then
-			msg.Text, msg.TextColor3 = "Masukkan key terlebih dahulu.", T.red
-			return
-		end
-		busy = true
-		msg.Text, msg.TextColor3 = "Memeriksa key...", T.dim
-		task.spawn(function()
-			local data, err = api("/redeem", { key = key })
-			busy = false
-			if not data then
-				msg.Text, msg.TextColor3 = err, T.red
-				return
-			end
-			if not data.ok then
-				msg.Text, msg.TextColor3 = data.msg or "Key tidak valid.", T.red
-				return
-			end
-			currentKey = key
-			saveKey(key)
-			gate:Destroy()
-			startPanel(data.exp)
-		end)
-	end)
-end
-
--- jalan otomatis: pakai key tersimpan bila masih valid, jika tidak tampilkan form key
-task.spawn(function()
-	local k = loadKey()
-	if k and k ~= "" then
-		local data = api("/check", { key = k })
-		if data and data.ok then
-			currentKey = k
-			startPanel(data.exp)
-			return
-		end
-		if data and data.ok == false then
-			clearKey()
-			showGate(data.msg)
-			return
-		end
-	end
-	showGate()
-end)
+--------------------------------------------------------
+-- Untuk skrip lain, cukup ubah:
+--   id      -> ID skrip tersebut di panel
+--   onStart -> kode yang membuat panel/fitur skrip itu
+--              (kembalikan objek berisi destroy() jika ada)
+-- Opsional: keyFile = "namafile.txt", recheck = 30, onLock = function() end
+--------------------------------------------------------
